@@ -1,0 +1,106 @@
+# Example thresholds only; review against approved SLOs and observed baselines.
+groups:
+  - name: agent-gateway-availability
+    rules:
+      - alert: AgentGatewayTargetDown
+        expr: up{job="agent-gateway"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "Agent Gateway scrape target unavailable"
+          description: "Prometheus cannot scrape agent-gateway for 2 minutes. Check target discovery and service health."
+      - alert: AgentGatewayHigh5xxRate
+        expr: |
+          (sum(rate(agent_gateway_requests_total{status_class="5xx"}[5m]))
+           / clamp_min(sum(rate(agent_gateway_requests_total[5m])), 1e-9)) > 0.05
+          and sum(rate(agent_gateway_requests_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+          priority: P1
+        annotations:
+          summary: "Agent Gateway HTTP 5xx ratio above example threshold"
+          description: "5xx ratio above 5% with nontrivial traffic; confirm SLO before production use."
+      - alert: AgentGatewayHighP95Latency
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(agent_gateway_request_duration_seconds_bucket[5m]))) > 2
+          and sum(rate(agent_gateway_request_duration_seconds_count[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          priority: P1
+        annotations:
+          summary: "Agent Gateway p95 latency exceeds example threshold"
+          description: "p95 request duration above 2 seconds; tune threshold and histogram buckets."
+      - alert: AgentGatewayWorkerFailures
+        expr: |
+          sum(rate(agent_gateway_worker_jobs_total{outcome="failed"}[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          priority: P1
+        annotations:
+          summary: "Python worker failure rate elevated"
+          description: "Worker failures exceed example rate of 0.1 jobs/second."
+      - alert: AgentGatewayMetricsMissing
+        expr: absent(agent_gateway_requests_total)
+        for: 10m
+        labels:
+          severity: warning
+          priority: P1
+        annotations:
+          summary: "Agent Gateway request metric missing"
+          description: "Check instrumentation, exporter, and Prometheus scrape configuration."
+
+  - name: agent-gateway-reliability-and-security
+    rules:
+      - alert: AgentGatewayOutcomeUnknown
+        expr: |
+          sum(increase(agent_gateway_worker_jobs_total{outcome="outcome_unknown"}[15m])) > 0
+          or sum(agent_gateway_worker_jobs_total{outcome="outcome_unknown"} > 0 unless (agent_gateway_worker_jobs_total{outcome="outcome_unknown"} offset 15m)) > 0
+          or sum(increase(agent_gateway_reconciler_actions_total{action="outcome_unknown"}[15m])) > 0
+          or sum(agent_gateway_reconciler_actions_total{action="outcome_unknown"} > 0 unless (agent_gateway_reconciler_actions_total{action="outcome_unknown"} offset 15m)) > 0
+        for: 1m
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "Tool execution entered OUTCOME_UNKNOWN state"
+          description: "One or more executions reached OUTCOME_UNKNOWN in the last 15m; manual operator resolution via /admin/executions is required."
+      - alert: AgentGatewayBudgetDrift
+        expr: |
+          sum(increase(agent_gateway_reconciler_actions_total{action="budget_drift"}[15m])) > 0
+          or sum(agent_gateway_reconciler_actions_total{action="budget_drift"} > 0 unless (agent_gateway_reconciler_actions_total{action="budget_drift"} offset 15m)) > 0
+        for: 1m
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "Reconciler detected budget reservation drift"
+          description: "Reconciler repaired budget_reserved drift in the last 15m; inspect tasks and budget_reservations integrity."
+      - alert: AgentGatewayOutboxDead
+        expr: |
+          sum(increase(agent_gateway_outbox_events_total{status="dead"}[15m])) > 0
+          or sum(agent_gateway_outbox_events_total{status="dead"} > 0 unless (agent_gateway_outbox_events_total{status="dead"} offset 15m)) > 0
+          or sum(increase(agent_gateway_reconciler_actions_total{action="dead_outbox"}[15m])) > 0
+          or sum(agent_gateway_reconciler_actions_total{action="dead_outbox"} > 0 unless (agent_gateway_reconciler_actions_total{action="dead_outbox"} offset 15m)) > 0
+        for: 2m
+        labels:
+          severity: warning
+          priority: P1
+        annotations:
+          summary: "Outbox events moved to dead state"
+          description: "Publisher or reconciler marked outbox events as dead in the last 15m; check Redis Streams availability and DLQ."
+      - alert: AgentGatewayRateLimited
+        expr: |
+          sum(increase(agent_gateway_rate_limited_total[15m])) > 0
+          or sum(agent_gateway_rate_limited_total > 0 unless (agent_gateway_rate_limited_total offset 15m)) > 0
+        for: 5m
+        labels:
+          severity: warning
+          priority: P1
+        annotations:
+          summary: "Runtime gateway rate limiter rejected requests (429)"
+          description: "Per-replica token-bucket rate limiter rejected requests in the last 15m; inspect agent traffic loops or RATE_LIMIT_RPS/BURST."

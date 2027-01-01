@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Gateway — Operator Console (ops-admin)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Agent Gateway Operator Console</h1>
+      <p class="subtitle">Isolated <code>ops-admin</code> control plane &bull; Zero server-stored secrets</p>
+    </div>
+    <div class="health-badges">
+      <span id="badge-admin" class="badge badge-muted">Admin: unknown</span>
+      <span id="badge-runtime" class="badge badge-muted">Runtime RO: unknown</span>
+      <button id="btn-check-health" type="button" class="btn-secondary">Check Health</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card card-full">
+      <h2>1. Operator Session (Browser <code>sessionStorage</code> only)</h2>
+      <div class="form-row">
+        <label for="admin-token">Admin Bearer JWT (<code>aud: agent-gateway-admin-api</code>, role <code>gateway.admin</code>)</label>
+        <input id="admin-token" type="password" autocomplete="off" placeholder="Paste short-lived Admin JWT..." />
+      </div>
+      <div class="form-row">
+        <label for="runtime-token">Optional Runtime Read-Only JWT (<code>aud: agent-gateway-api</code>)</label>
+        <input id="runtime-token" type="password" autocomplete="off" placeholder="Optional Runtime JWT for task/audit inspection..." />
+      </div>
+      <div class="actions">
+        <button id="btn-save-session" type="button" class="btn-primary">Save in Session</button>
+        <button id="btn-clear-session" type="button" class="btn-danger">Clear Session</button>
+      </div>
+    </section>
+
+    <section class="card card-full">
+      <h2>Pending Decisions Queue</h2>
+      <p class="hint">Tenant-scoped RLS queue ordered oldest-first (<code>created_at ASC</code>). Click a row action to prefill HitL or Resolve.</p>
+      <div class="queue-controls">
+        <div class="form-row">
+          <label for="queue-status">Status</label>
+          <select id="queue-status">
+            <option value="AWAITING_APPROVAL">AWAITING_APPROVAL</option>
+            <option value="OUTCOME_UNKNOWN">OUTCOME_UNKNOWN</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="queue-limit">Limit (1–100)</label>
+          <input id="queue-limit" type="number" min="1" max="100" value="50" />
+        </div>
+        <div class="actions">
+          <button id="btn-load-queue" type="button" class="btn-primary">Refresh Queue</button>
+        </div>
+      </div>
+      <div class="queue-table-wrap">
+        <table class="queue-table">
+          <thead>
+            <tr>
+              <th>Created At</th>
+              <th>Status</th>
+              <th>Tool</th>
+              <th>Task ID</th>
+              <th>Execution ID</th>
+              <th>Cost (USD)</th>
+              <th>Payload Preview</th>
+              <th>Last Error</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="queue-tbody">
+            <tr>
+              <td colspan="9" class="hint">Click Refresh Queue with an Admin JWT to load pending executions.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Human-in-the-Loop (HitL) Decision</h2>
+      <p class="hint">Approve moves <code>AWAITING_APPROVAL &rarr; PENDING</code> + enqueues outbox. Reject moves to <code>DENIED</code>.</p>
+      <div class="form-row">
+        <label for="hitl-task-id">Task ID (UUID)</label>
+        <input id="hitl-task-id" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
+      </div>
+      <div class="form-row">
+        <label for="hitl-exec-id">Execution ID (UUID)</label>
+        <input id="hitl-exec-id" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
+      </div>
+      <div class="form-row">
+        <label for="hitl-reason">Operator Reason</label>
+        <input id="hitl-reason" type="text" placeholder="Reviewed parameters and budget impact" />
+      </div>
+      <div class="actions">
+        <button id="btn-approve" type="button" class="btn-success">Approve Execution</button>
+        <button id="btn-reject" type="button" class="btn-danger">Reject Execution</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Admin Cancel &amp; Resolve <code>OUTCOME_UNKNOWN</code></h2>
+      <div class="form-row">
+        <label for="admin-task-id">Task ID (UUID)</label>
+        <input id="admin-task-id" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
+      </div>
+      <div class="actions">
+        <button id="btn-cancel-task" type="button" class="btn-warning">Admin Cancel Task</button>
+      </div>
+      <hr class="divider" />
+      <div class="form-row">
+        <label for="resolve-exec-id">Execution ID (UUID)</label>
+        <input id="resolve-exec-id" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
+      </div>
+      <div class="form-row">
+        <label for="resolve-outcome">Final Outcome</label>
+        <select id="resolve-outcome">
+          <option value="SUCCEEDED">SUCCEEDED</option>
+          <option value="FAILED">FAILED</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="resolve-reason">Resolution Reason</label>
+        <input id="resolve-reason" type="text" placeholder="Confirmed external side-effect in provider dashboard" />
+      </div>
+      <div class="form-row">
+        <label for="resolve-result">Optional Result JSON</label>
+        <textarea id="resolve-result" rows="2" placeholder='{"verified": true}'></textarea>
+      </div>
+      <div class="actions">
+        <button id="btn-resolve-exec" type="button" class="btn-primary">Resolve Execution</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Task, Execution &amp; Audit Inspector (Read-Only)</h2>
+      <p class="hint">Requires optional Runtime Read-Only upstream &amp; JWT.</p>
+      <div class="form-row">
+        <label for="inspect-task-id">Task ID (UUID)</label>
+        <input id="inspect-task-id" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
+      </div>
+      <div class="form-row">
+        <label for="inspect-exec-id">Optional Execution ID (UUID)</label>
+        <input id="inspect-exec-id" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
+      </div>
+      <div class="actions">
+        <button id="btn-get-task" type="button" class="btn-secondary">Get Task</button>
+        <button id="btn-get-exec" type="button" class="btn-secondary">Get Execution</button>
+        <button id="btn-get-audit" type="button" class="btn-secondary">Fetch Latest Audit (25)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>5. Live Response &amp; Action Log</h2>
+      <div class="actions">
+        <button id="btn-clear-log" type="button" class="btn-secondary">Clear Output</button>
+      </div>
+      <pre id="output" class="output">Ready. Paste your Admin JWT above and click Check Health.</pre>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
