@@ -1,0 +1,54 @@
+[workspace]
+members = [
+    ".",
+    "crates/agent-redis-resp",
+    "crates/agent-publisher",
+    "crates/agent-reconciler",
+    "crates/agent-audit-exporter",
+    "crates/agent-worker",
+]
+
+[package]
+name = "agent-gateway"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["runtime"]
+runtime = ["dep:ed25519-dalek", "dep:rand_core"]
+admin = []
+
+[[bin]]
+name = "agent-gateway"
+path = "src/main.rs"
+required-features = ["runtime"]
+
+[[bin]]
+name = "agent-gateway-admin"
+path = "src/bin/agent_gateway_admin.rs"
+required-features = ["admin"]
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["pkcs8", "pem", "rand_core"], optional = true }
+jsonwebtoken = "9"
+prometheus = { version = "0.13", default-features = false }
+rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rust_decimal = { version = "1", features = ["serde-with-float", "serde-with-str"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring", "uuid", "rust_decimal", "json", "chrono"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+base64 = "0.22"
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

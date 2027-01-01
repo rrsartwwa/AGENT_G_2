@@ -1,0 +1,85 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: audit-exporter
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: audit-exporter
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: agent-gateway
+            component: audit-exporter
+        spec:
+          serviceAccountName: audit-exporter-sa
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: audit-exporter
+              image: ghcr.io/replace-me/agent-gateway-audit-exporter:0.1.0
+              imagePullPolicy: IfNotPresent
+              args: ["--once", "--worm"]
+              env:
+                - name: AUDIT_EXPORTER_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: audit-exporter-secret
+                      key: database_url
+                - name: AUDIT_WORM_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: audit-exporter-secret
+                      key: worm_endpoint
+                - name: AUDIT_WORM_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: audit-exporter-secret
+                      key: worm_bucket
+                - name: AUDIT_WORM_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: audit-exporter-secret
+                      key: worm_access_key
+                - name: AUDIT_WORM_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: audit-exporter-secret
+                      key: worm_secret_key
+                - name: AUDIT_WORM_RETENTION_MODE
+                  value: "COMPLIANCE"
+                - name: AUDIT_WORM_RETENTION_DAYS
+                  value: "365"
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 16Mi
+                limits:
+                  cpu: 200m
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}

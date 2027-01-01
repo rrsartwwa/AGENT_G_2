@@ -1,0 +1,89 @@
+# Modular P0-05 overlay for Redis 7 TLS + least-privilege ACL verification.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.redis-tls.yml \
+#     --profile redis-tls run --build --rm tests-redis-tls
+# Teardown:
+#   docker compose -f docker-compose.yml -f docker-compose.redis-tls.yml \
+#     --profile redis-tls down -v
+services:
+  redis-tls-init:
+    image: agent_gateway_p01-tests-redis-tls:latest
+    profiles: ['redis-tls']
+    user: '0:0'
+    environment:
+      REDIS_PUBLISHER_PASSWORD: "${REDIS_PUBLISHER_PASSWORD:-pub_ephemeral_test_pw_123}"
+      REDIS_WORKER_PASSWORD: "${REDIS_WORKER_PASSWORD:-wrk_ephemeral_test_pw_123}"
+      REDIS_HEALTHCHECK_PASSWORD: "${REDIS_HEALTHCHECK_PASSWORD:-hc_ephemeral_test_pw_123}"
+    command: ['python3', '/app/scripts/gen_redis_tls_acl.py', '--out-dir', '/tls']
+    volumes:
+      - redis_tls_runtime:/tls
+    restart: 'no'
+
+  redis-tls:
+    image: redis:7-alpine
+    profiles: ['redis-tls']
+    environment:
+      REDIS_HEALTHCHECK_PASSWORD: "${REDIS_HEALTHCHECK_PASSWORD:-hc_ephemeral_test_pw_123}"
+    command:
+      - redis-server
+      - --port
+      - '0'
+      - --tls-port
+      - '6379'
+      - --tls-cert-file
+      - /tls/server.crt
+      - --tls-key-file
+      - /tls/server.key
+      - --tls-ca-cert-file
+      - /tls/ca.crt
+      - --tls-auth-clients
+      - 'no'
+      - --aclfile
+      - /tls/users.acl
+      - --save
+      - ''
+      - --appendonly
+      - 'no'
+    volumes:
+      - redis_tls_runtime:/tls:ro
+    depends_on:
+      redis-tls-init: {condition: service_completed_successfully}
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'redis-cli --tls --cacert /tls/ca.crt --user healthcheck --pass "$$REDIS_HEALTHCHECK_PASSWORD" -p 6379 ping | grep -q PONG',
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    tmpfs: ['/tmp']
+
+  tests-redis-tls:
+    image: agent_gateway_p01-tests-redis-tls:latest
+    build:
+      context: ../..
+      dockerfile: agent_gateway_p02/agent_gateway_p01/Dockerfile.test
+    profiles: ['redis-tls']
+    command: ['pytest', '-vv', '-p', 'no:cacheprovider', 'tests/security/test_redis_tls_acl.py']
+    environment:
+      REDIS_TLS_TEST_HOST: redis-tls
+      REDIS_TLS_TEST_PORT: '6379'
+      REDIS_TLS_CA_CERT: /tls/ca.crt
+      REDIS_REQUIRE_TLS: '1'
+      REDIS_PUBLISHER_PASSWORD: "${REDIS_PUBLISHER_PASSWORD:-pub_ephemeral_test_pw_123}"
+      REDIS_WORKER_PASSWORD: "${REDIS_WORKER_PASSWORD:-wrk_ephemeral_test_pw_123}"
+      REDIS_HEALTHCHECK_PASSWORD: "${REDIS_HEALTHCHECK_PASSWORD:-hc_ephemeral_test_pw_123}"
+      DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/gateway
+      PUBLISHER_DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/gateway
+      REDIS_URL: rediss://worker:unused@redis-tls:6379/0
+      PYTHONPATH: /app:/app/p0_tests
+    volumes:
+      - redis_tls_runtime:/tls:ro
+    depends_on:
+      redis-tls: {condition: service_healthy}
+
+volumes:
+  redis_tls_runtime:

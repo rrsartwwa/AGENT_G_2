@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Inherits kind-local (../../base + postgres-redis-local.yaml, replicas: 1,
+# imagePullPolicy: IfNotPresent, NodePort 30080, ExternalSecrets stripped) and
+# swaps only the gateway container image to the distroless Rust/Axum build.
+# All hardening controls (PSA restricted, non-root 10001:10001,
+# readOnlyRootFilesystem: true, drop ALL, seccomp RuntimeDefault,
+# automountServiceAccountToken: false, default-deny-all NetworkPolicy) remain
+# inherited verbatim from ../../base.
+resources:
+  - ../kind-local
+
+images:
+  - name: agent_gateway_p01-gateway
+    newName: agent_gateway_p01-gateway-rust
+    newTag: latest
+  - name: agent_gateway_p01-gateway-admin
+    newName: agent_gateway_p01-gateway-admin-rust
+    newTag: latest

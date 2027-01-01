@@ -1,0 +1,47 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway-pdb
+  namespace: agent-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: gateway
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway-admin-pdb
+  namespace: agent-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: gateway-admin
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: publisher-pdb
+  namespace: agent-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: publisher
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker-pdb
+  namespace: agent-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: worker

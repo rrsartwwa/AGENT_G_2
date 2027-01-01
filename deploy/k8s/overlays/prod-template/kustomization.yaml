@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Production overlay template pinning every workload image by immutable SHA-256 digest.
+# CI/CD replaces the digest values below with verified, Cosign-signed release digests
+# before deployment. Mutable tags (:latest) and placeholder registries are forbidden
+# and enforced by tests/security/test_k8s_hardening.py.
+resources:
+  - ../../base
+
+images:
+  - name: ghcr.io/replace-me/agent-gateway
+    newName: ghcr.io/rrsartwwa/agent-gateway
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000001
+  - name: ghcr.io/replace-me/agent-gateway-admin
+    newName: ghcr.io/rrsartwwa/agent-gateway-admin
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000006
+  - name: ghcr.io/replace-me/agent-gateway-publisher
+    newName: ghcr.io/rrsartwwa/agent-gateway-publisher
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000002
+  - name: ghcr.io/replace-me/agent-gateway-worker
+    newName: ghcr.io/rrsartwwa/agent-gateway-worker
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000003
+  - name: ghcr.io/replace-me/agent-gateway-reconciler
+    newName: ghcr.io/rrsartwwa/agent-gateway-reconciler
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000004
+  - name: ghcr.io/replace-me/agent-gateway-audit-exporter
+    newName: ghcr.io/rrsartwwa/agent-gateway-audit-exporter
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000005

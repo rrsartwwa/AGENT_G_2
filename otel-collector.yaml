@@ -1,0 +1,98 @@
+# Example only: mTLS OTLP ingress and authenticated OTLP/TLS egress; mount certificates
+# and tokens using Kubernetes Secret/ExternalSecret. Never commit keys or bearer tokens.
+# Debug exporters are forbidden here to prevent leaking sensitive telemetry to stdout.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        max_recv_msg_size_mib: 4
+        tls:
+          cert_file: /etc/otel/tls/tls.crt
+          key_file: /etc/otel/tls/tls.key
+          client_ca_file: /etc/otel/tls/client-ca.crt
+          min_version: "1.2"
+      http:
+        endpoint: 0.0.0.0:4318
+        tls:
+          cert_file: /etc/otel/tls/tls.crt
+          key_file: /etc/otel/tls/tls.key
+          client_ca_file: /etc/otel/tls/client-ca.crt
+          min_version: "1.2"
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+  redaction:
+    allow_all_keys: false
+    allowed_keys:
+      - service.name
+      - service.version
+      - deployment.environment
+      - http.request.method
+      - http.response.status_code
+      - rpc.system
+      - rpc.service
+      - rpc.method
+      - rpc.grpc.status_code
+      - db.system
+      - db.operation.name
+      - messaging.system
+      - messaging.operation.type
+      - agent_gateway.component
+      - agent_gateway.tool_name
+      - agent_gateway.outcome
+      - error.type
+    blocked_values:
+      - '(?i)bearer\s+[A-Za-z0-9._~+/-]+=*'
+      - 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
+      - 'AKIA[0-9A-Z]{16}'
+      - '(?i)(postgres|postgresql|redis|rediss)://[^@\s]+@'
+      - '-----BEGIN [A-Z ]+PRIVATE KEY-----'
+      - '\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b'
+    summary: silent
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+exporters:
+  otlp/traces:
+    endpoint: "${env:OTLP_TRACES_ENDPOINT}"
+    tls:
+      ca_file: /etc/otel/tls/backend-ca.crt
+      cert_file: /etc/otel/tls/client.crt
+      key_file: /etc/otel/tls/client.key
+      min_version: "1.2"
+    headers:
+      authorization: "Bearer ${env:OTLP_BACKEND_BEARER_TOKEN}"
+  otlp/logs:
+    endpoint: "${env:OTLP_LOGS_ENDPOINT}"
+    tls:
+      ca_file: /etc/otel/tls/backend-ca.crt
+      cert_file: /etc/otel/tls/client.crt
+      key_file: /etc/otel/tls/client.key
+      min_version: "1.2"
+    headers:
+      authorization: "Bearer ${env:OTLP_BACKEND_BEARER_TOKEN}"
+  prometheus:
+    endpoint: 0.0.0.0:9464
+    tls:
+      cert_file: /etc/otel/tls/tls.crt
+      key_file: /etc/otel/tls/tls.key
+      client_ca_file: /etc/otel/tls/client-ca.crt
+      min_version: "1.2"
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction, batch]
+      exporters: [otlp/traces]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction, batch]
+      exporters: [otlp/logs]

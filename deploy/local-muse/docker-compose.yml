@@ -1,0 +1,233 @@
+# Local-first MUSE AI profile for macOS M1 (16 GB RAM).
+# Security invariants:
+# - All host ports bound strictly to 127.0.0.1 (PG16 & Redis 7 internal-only)
+# - Explicit mem_limit on every service (~350 MiB typical RSS)
+# - JWT_ALLOW_HS256=false, REQUIRE_ARGS_HASH=true, JWT_JWKS_ALLOWED_HOSTS=jwks-local
+# - Ed25519 keys loaded from ${MUSE_KEY_DIR:-~/.config/agent-gateway-muse} (outside repo and /tmp)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    mem_limit: 160m
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${MUSE_PG_PASSWORD:?Set MUSE_PG_PASSWORD in shell env (never commit)}
+    volumes:
+      - muse_pg_data:/var/lib/postgresql/data
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/001_up.sql:/docker-entrypoint-initdb.d/001_01_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/002_up.sql:/docker-entrypoint-initdb.d/001_02_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/003_up.sql:/docker-entrypoint-initdb.d/001_03_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/004_up.sql:/docker-entrypoint-initdb.d/001_04_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/005_up.sql:/docker-entrypoint-initdb.d/001_05_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/006_up.sql:/docker-entrypoint-initdb.d/001_06_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/007_up.sql:/docker-entrypoint-initdb.d/001_07_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/008_up.sql:/docker-entrypoint-initdb.d/001_08_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/migrations/009_up.sql:/docker-entrypoint-initdb.d/001_09_up.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/002_roles.sql:/docker-entrypoint-initdb.d/002_roles.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/004_worker_role.sql:/docker-entrypoint-initdb.d/004_worker_role.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/005_publisher_role.sql:/docker-entrypoint-initdb.d/005_publisher_role.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/006_reconciler_role.sql:/docker-entrypoint-initdb.d/006_reconciler_role.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/007_gateway_refresh_grant.sql:/docker-entrypoint-initdb.d/007_gateway_refresh_grant.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/008_gateway_admin_resolve_grants.sql:/docker-entrypoint-initdb.d/008_gateway_admin_resolve_grants.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/010_gateway_admin_role.sql:/docker-entrypoint-initdb.d/010_gateway_admin_role.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/011_gateway_admin_cancel_grant.sql:/docker-entrypoint-initdb.d/011_gateway_admin_cancel_grant.sql:ro
+      - ../../agent_gateway_p02/agent_gateway_p01/docker/012_gateway_admin_hitl_grant.sql:/docker-entrypoint-initdb.d/012_gateway_admin_hitl_grant.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d gateway"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - muse-internal
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 48m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - muse-internal
+
+  jwks-local:
+    image: python:3.12-slim
+    mem_limit: 24m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    command: ["python3", "-m", "http.server", "8088", "--directory", "/jwks", "--bind", "0.0.0.0"]
+    volumes:
+      - ${MUSE_KEY_DIR:-~/.config/agent-gateway-muse}/public:/jwks:ro
+    networks:
+      - muse-internal
+
+  agent-gateway:
+    build:
+      context: ../../agent-gateway
+      dockerfile: Dockerfile
+    mem_limit: 32m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:18080:8000"
+    environment:
+      GATEWAY_BIND_ADDR: "0.0.0.0:8000"
+      GATEWAY_DATABASE_URL: "postgres://gateway_runtime:gateway_runtime_dev_only_password@postgres:5432/gateway"
+      JWT_ALLOW_HS256: "false"
+      JWT_ISSUER: "muse-local-idp"
+      JWT_AUDIENCE: "agent-gateway-api"
+      JWT_JWKS_URL: "http://jwks-local:8088/jwks.json"
+      JWT_JWKS_ALLOWED_HOSTS: "jwks-local"
+      TASK_CONTEXT_SIGNING_PRIVATE_KEY_PATH: "/run/keys/task_context_ed25519_private.pem"
+      TASK_CONTEXT_SIGNING_KID: "muse-local-k1"
+      TASK_CONTEXT_ISSUER: "agent-gateway"
+      TASK_CONTEXT_AUDIENCE: "agent-worker"
+      RATE_LIMIT_RPS: "100"
+      RATE_LIMIT_BURST: "200"
+      RATE_LIMIT_MAX_ENTRIES: "10000"
+    volumes:
+      - ${MUSE_KEY_DIR:-~/.config/agent-gateway-muse}/task_context_ed25519_private.pem:/run/keys/task_context_ed25519_private.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jwks-local:
+        condition: service_started
+    networks:
+      - muse-internal
+
+  agent-gateway-admin:
+    build:
+      context: ../../agent-gateway
+      dockerfile: Dockerfile.admin
+    mem_limit: 32m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:18081:8000"
+    environment:
+      GATEWAY_BIND_ADDR: "0.0.0.0:8000"
+      GATEWAY_ADMIN_DATABASE_URL: "postgres://gateway_admin_runtime:gateway_admin_dev_only_password@postgres:5432/gateway"
+      JWT_ALLOW_HS256: "false"
+      JWT_ISSUER: "muse-local-idp"
+      JWT_ADMIN_AUDIENCE: "agent-gateway-admin-api"
+      JWT_JWKS_URL: "http://jwks-local:8088/jwks.json"
+      JWT_JWKS_ALLOWED_HOSTS: "jwks-local"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jwks-local:
+        condition: service_started
+    networks:
+      - muse-internal
+
+  agent-publisher:
+    build:
+      context: ../../agent-gateway
+      dockerfile: Dockerfile.publisher-rust
+    mem_limit: 24m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DATABASE_URL: "postgres://gateway_publisher:gateway_publisher_dev_only_password@postgres:5432/gateway"
+      REDIS_URL: "redis://redis:6379/0"
+      METRICS_PORT: "0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - muse-internal
+
+  agent-reconciler:
+    build:
+      context: ../../agent-gateway
+      dockerfile: Dockerfile.reconciler-rust
+    mem_limit: 24m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DATABASE_URL: "postgres://gateway_reconciler:gateway_reconciler_dev_only_password@postgres:5432/gateway"
+      METRICS_PORT: "0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - muse-internal
+
+  agent-worker:
+    build:
+      context: ../../agent-gateway
+      dockerfile: Dockerfile.worker-rust
+    mem_limit: 32m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE_URL: "postgres://gateway_worker:gateway_worker_dev_only_password@postgres:5432/gateway"
+      REDIS_URL: "redis://redis:6379/0"
+      TASK_CONTEXT_ISSUER: "agent-gateway"
+      TASK_CONTEXT_AUDIENCE: "agent-worker"
+      TASK_CONTEXT_PUBLIC_KEYS_DIR: "/run/public-keys"
+      REQUIRE_ARGS_HASH: "true"
+      CB_FAILURE_THRESHOLD: "5"
+      CB_COOLDOWN_SECONDS: "30"
+      CB_MAX_HOSTS: "1000"
+      MUSE_WORKSPACE_ROOT: "/workspace"
+      MUSE_VAULT_ROOT: "/vault"
+      MCP_SERVERS_JSON: ${MCP_SERVERS_JSON:-}
+      METRICS_PORT: "0"
+    volumes:
+      - ${MUSE_KEY_DIR:-~/.config/agent-gateway-muse}/public:/run/public-keys:ro
+      - ${MUSE_WORKSPACE_HOST_DIR:-~/.config/agent-gateway-muse/workspace}:/workspace:rw
+      - ${MUSE_VAULT_HOST_DIR:-~/.config/agent-gateway-muse/vault}:/vault:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - muse-internal
+
+  ops-ui:
+    build:
+      context: ../../ops-ui
+      dockerfile: Dockerfile
+    mem_limit: 48m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:18085:8080"
+    environment:
+      OPS_UI_BIND_HOST: "0.0.0.0"
+      OPS_UI_PORT: "8080"
+      OPS_UI_ADMIN_UPSTREAM: "http://agent-gateway-admin:8000"
+      OPS_UI_RUNTIME_UPSTREAM: "http://agent-gateway:8000"
+    depends_on:
+      - agent-gateway-admin
+      - agent-gateway
+    networks:
+      - muse-internal
+
+volumes:
+  muse_pg_data:
+
+networks:
+  muse-internal:
+    driver: bridge

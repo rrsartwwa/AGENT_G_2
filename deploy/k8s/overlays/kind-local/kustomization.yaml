@@ -1,0 +1,167 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - postgres-redis-local.yaml
+
+images:
+  - name: ghcr.io/replace-me/agent-gateway
+    newName: agent_gateway_p01-gateway
+    newTag: latest
+  - name: ghcr.io/replace-me/agent-gateway-admin
+    newName: agent_gateway_p01-gateway-admin
+    newTag: latest
+  - name: ghcr.io/replace-me/agent-gateway-publisher
+    newName: agent_gateway_p01-publisher
+    newTag: latest
+  - name: ghcr.io/replace-me/agent-gateway-worker
+    newName: agent_gateway_p01-worker
+    newTag: latest
+  - name: ghcr.io/replace-me/agent-gateway-reconciler
+    newName: agent_gateway_p01-reconciler
+    newTag: latest
+  - name: ghcr.io/replace-me/agent-gateway-audit-exporter
+    newName: agent_gateway_p01-audit-exporter
+    newTag: latest
+
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+  - target:
+      kind: Deployment
+      name: publisher
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: publisher
+      spec:
+        template:
+          spec:
+            containers:
+              - name: publisher
+                env:
+                  - name: REDIS_REQUIRE_TLS
+                    value: "0"
+  - target:
+      kind: Deployment
+      name: worker
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+      spec:
+        template:
+          spec:
+            containers:
+              - name: worker
+                env:
+                  - name: REDIS_REQUIRE_TLS
+                    value: "0"
+  - target:
+      kind: Service
+      name: gateway
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: gateway-db-secret
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: gateway-db-secret
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: gateway-admin-db-secret
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: gateway-admin-db-secret
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: gateway-task-context-signing-keyring
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: gateway-task-context-signing-keyring
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: worker-db-secret
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: worker-db-secret
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: worker-task-context-public-keys
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: worker-task-context-public-keys
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: publisher-db-secret
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: publisher-db-secret
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: reconciler-db-secret
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: reconciler-db-secret
+  - target:
+      group: external-secrets.io
+      version: v1beta1
+      kind: ExternalSecret
+      name: audit-exporter-secret
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: audit-exporter-secret

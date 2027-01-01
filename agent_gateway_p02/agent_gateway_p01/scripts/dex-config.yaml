@@ -1,0 +1,14 @@
+# Minimal ephemeral Dex OIDC/JWKS configuration for local P0-01 verification.
+# Never use static memory storage or placeholder client secrets in production.
+issuer: http://dex:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+enablePasswordDB: true
+staticClients:
+  - id: agent-gateway-test
+    redirectURIs:
+      - 'http://127.0.0.1:8000/callback'
+    name: 'Agent Gateway Test'
+    secret: dex-ephemeral-test-client-secret

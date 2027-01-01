@@ -1,0 +1,449 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: gateway
+  template:
+    metadata:
+      labels:
+        app: agent-gateway
+        component: gateway
+    spec:
+      serviceAccountName: gateway-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: ghcr.io/replace-me/agent-gateway:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: METRICS_BIND_ADDR
+              value: "0.0.0.0:9090"
+            - name: GATEWAY_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: gateway-db-secret
+                  key: database_url
+            - name: GATEWAY_REQUIRE_PERSISTENCE
+              value: "1"
+            - name: JWT_ALLOW_HS256
+              value: "false"
+            - name: JWT_JWKS_URL
+              value: "https://idp.replace-me.example/.well-known/jwks.json"
+            - name: JWT_JWKS_ALLOWED_HOSTS
+              value: "idp.replace-me.example"
+            - name: JWT_ISSUER
+              value: "https://idp.replace-me.example"
+            - name: JWT_AUDIENCE
+              value: "agent-gateway-api"
+            - name: TASK_CONTEXT_ISSUER
+              value: "agent-gateway"
+            - name: TASK_CONTEXT_AUDIENCE
+              value: "agent-worker"
+            - name: TASK_CONTEXT_SIGNING_KEYRING_FILE
+              value: "/etc/agent-gateway/keyring/signing_keyring.json"
+            - name: RATE_LIMIT_RPS
+              value: "100"
+            - name: RATE_LIMIT_BURST
+              value: "200"
+            - name: RATE_LIMIT_MAX_ENTRIES
+              value: "10000"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 16Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: signing-keyring
+              mountPath: /etc/agent-gateway/keyring
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: signing-keyring
+          secret:
+            secretName: gateway-task-context-signing-keyring
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: gateway
+spec:
+  selector:
+    app: agent-gateway
+    component: gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-admin
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: gateway-admin
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: gateway-admin
+  template:
+    metadata:
+      labels:
+        app: agent-gateway
+        component: gateway-admin
+    spec:
+      serviceAccountName: gateway-admin-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway-admin
+          image: ghcr.io/replace-me/agent-gateway-admin:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: METRICS_BIND_ADDR
+              value: "0.0.0.0:9090"
+            - name: GATEWAY_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: gateway-admin-db-secret
+                  key: admin_database_url
+            - name: GATEWAY_REQUIRE_PERSISTENCE
+              value: "1"
+            - name: JWT_ALLOW_HS256
+              value: "false"
+            - name: JWT_JWKS_URL
+              value: "https://idp.identity.svc.cluster.local/.well-known/jwks.json"
+            - name: JWT_JWKS_ALLOWED_HOSTS
+              value: "idp.identity.svc.cluster.local"
+            - name: JWT_ISSUER
+              value: "https://idp.replace-me.example"
+            - name: JWT_AUDIENCE
+              value: "agent-gateway-admin-api"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-admin
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: gateway-admin
+spec:
+  selector:
+    app: agent-gateway
+    component: gateway-admin
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: publisher
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: publisher
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: publisher
+  template:
+    metadata:
+      labels:
+        app: agent-gateway
+        component: publisher
+    spec:
+      serviceAccountName: publisher-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: publisher
+          image: ghcr.io/replace-me/agent-gateway-publisher:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: METRICS_PORT
+              value: "9090"
+            - name: PUBLISHER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: publisher-db-secret
+                  key: database_url
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: publisher-db-secret
+                  key: redis_url
+            - name: REDIS_REQUIRE_TLS
+              value: "1"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: worker
+  template:
+    metadata:
+      labels:
+        app: agent-gateway
+        component: worker
+    spec:
+      serviceAccountName: worker-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/replace-me/agent-gateway-worker:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: METRICS_PORT
+              value: "9090"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: worker-db-secret
+                  key: database_url
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: worker-db-secret
+                  key: redis_url
+            - name: REDIS_REQUIRE_TLS
+              value: "1"
+            - name: TASK_CONTEXT_ISSUER
+              value: "agent-gateway"
+            - name: TASK_CONTEXT_AUDIENCE
+              value: "agent-worker"
+            - name: TASK_CONTEXT_PUBLIC_KEYS_FILE
+              value: "/etc/agent-gateway/public-keys/public_keyring.json"
+            - name: EXTERNAL_WEBHOOK_ALLOWED_HOSTS
+              value: ""
+            - name: REQUIRE_ARGS_HASH
+              value: "false"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 16Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: public-keys
+              mountPath: /etc/agent-gateway/public-keys
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: public-keys
+          secret:
+            secretName: worker-task-context-public-keys
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reconciler
+  namespace: agent-gateway
+  labels:
+    app: agent-gateway
+    component: reconciler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agent-gateway
+      component: reconciler
+  template:
+    metadata:
+      labels:
+        app: agent-gateway
+        component: reconciler
+    spec:
+      serviceAccountName: reconciler-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reconciler
+          image: ghcr.io/replace-me/agent-gateway-reconciler:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: METRICS_PORT
+              value: "9090"
+            - name: RECONCILER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: reconciler-db-secret
+                  key: database_url
+          resources:
+            requests:
+              cpu: 25m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
